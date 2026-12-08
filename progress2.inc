@@ -1,763 +1,567 @@
-/*
-	Note 1: Background & filter TextDraws have normalized corner positions.
-	Note 2: Bar TextDraw have corners that associated with min & max values (unnormalized).
-	Note 3: _bar_percent is now DEPRECATED - do not ever use it.
-*/
-// built-in include guard removal
-// just in case the user has a local dependency with the same file name
-#if defined _inc_progress2
-	#undef _inc_progress2
-#endif
-// custom include-guard to ensure we don't duplicate
 #if defined _progress2_included
-	#endinput
+    #endinput
 #endif
 #define _progress2_included
 
-#tryinclude <open.mp>
+/*
+    progress2 v3.0.0
+    Original author: Flávio Toribio
+    Version 2 maintainer: Southclaws
+    Version 3 modernization: Giapp (vdgiapp)
+*/
 
-#if !defined _INC_open_mp
-	#include <a_samp>
-
-	#if !defined PlayerTextDrawBoxColour
-		#define PlayerTextDrawBoxColour PlayerTextDrawBoxColor
-	#endif
+#if !defined _INC_open_mp && !defined _INC_a_samp
+    #tryinclude <open.mp>
+    #if !defined _INC_open_mp
+        #include <a_samp>
+    #endif
 #endif
 
-#tryinclude <logger>
-#tryinclude <YSI_Data\y_iterate>
+#include <PawnPlus>
+#tryinclude <td-streamer-player>
 
-#tryinclude <YSI_Coding\y_hooks>
-
-#if defined MAX_PLAYER_BARS
-	#if (MAX_PLAYER_BARS - PlayerBar:0)==PlayerBar:0
-		#error You forgot to set value of MAX_PLAYER_BARS. Type something like: #define MAX_PLAYER_BARS (PlayerBar:30).
-	#endif
-	#if (MAX_PLAYER_BARS < PlayerBar:1)
-		#error You are trying to allocate invalid number of PlayerBars. Set value of MAX_PLAYER_BARS greather than 0.
-	#elseif MAX_PLAYER_BARS > PlayerBar:(MAX_PLAYER_TEXT_DRAWS / 3)
-		#error You are trying to allocate too many PlayerBars. Set value of MAX_PLAYER_BARS below or equals to (MAX_PLAYER_TEXT_DRAWS/3).
-	#endif
+#if defined _TDS_player_included || !defined _INC_open_mp
+    #define P2_PlayerTextDrawColour PlayerTextDrawColor
+    #define P2_PlayerTextDrawBoxColour PlayerTextDrawBoxColor
 #else
-	#define MAX_PLAYER_BARS					(PlayerBar:(_:MAX_PLAYER_TEXT_DRAWS / 3))
+    #define P2_PlayerTextDrawColour PlayerTextDrawColour
+    #define P2_PlayerTextDrawBoxColour PlayerTextDrawBoxColour
 #endif
 
+#define PROGRESS2_VERSION "3.0.0"
+#define P2_VERTICAL_BASELINE_RATIO (0.1)
+#if !defined MAX_PLAYER_BARS
+    #define MAX_PLAYER_BARS (MAX_PLAYER_TEXT_DRAWS / 4)
+#endif
 
-#define INVALID_PLAYER_BAR_VALUE		(Float:0xFFFFFFFF)
-#define INVALID_PLAYER_BAR_ID			(PlayerBar:-1)
+#define INVALID_PLAYER_BAR_VALUE (Float:0xFFFFFFFF)
+#define INVALID_PLAYER_BAR_ID (PlayerBar:-1)
 
 enum progressbar_direction {
-	BAR_DIRECTION_RIGHT,
-	BAR_DIRECTION_LEFT,
-	BAR_DIRECTION_HORIZONTAL_FROM_0,
-	BAR_DIRECTION_UP,
-	BAR_DIRECTION_DOWN,
-	BAR_DIRECTION_VERTICAL_FROM_0,
+    BAR_DIRECTION_RIGHT,
+    BAR_DIRECTION_LEFT,
+    BAR_DIRECTION_HORIZONTAL_FROM_0,
+    BAR_DIRECTION_UP,
+    BAR_DIRECTION_DOWN,
+    BAR_DIRECTION_VERTICAL_FROM_0,
+    BAR_DIRECTION_HORIZONTAL_MIDDLE,
+    BAR_DIRECTION_VERTICAL_MIDDLE
 };
 
-enum E_BAR_DATA {
-	bool:is_created,
-	bool:pbar_show,
-	Float:pbar_posX,
-	Float:pbar_posY,
-	Float:pbar_width,
-	Float:pbar_height,
-	pbar_colour,
-	Float:pbar_minValue,
-	Float:pbar_maxValue,
-	Float:pbar_progressValue,
-	Float:E_PADDING_X,
-	Float:E_PADDING_Y,
-	progressbar_direction:pbar_direction
-}
-
-static const Float:direction_size_mult[] = {
-	1.0,	// BAR_DIRECTION_RIGHT
-	-1.0,	// BAR_DIRECTION_LEFT
-	1.0,	// BAR_DIRECTION_HORIZONTAL_FROM_0
-	-1.0,	// BAR_DIRECTION_UP
-	1.0,	// BAR_DIRECTION_DOWN
-	-1.0	// BAR_DIRECTION_VERTICAL_FROM_0
+enum _:E_PROGRESS2_DATA {
+    bool:P2_VISIBLE,
+    Float:P2_X,
+    Float:P2_Y,
+    Float:P2_WIDTH,
+    Float:P2_HEIGHT,
+    Float:P2_BORDER_LEFT,
+    Float:P2_BORDER_TOP,
+    Float:P2_BORDER_RIGHT,
+    Float:P2_BORDER_BOTTOM,
+    P2_BACK_COLOUR,
+    P2_FILL_COLOUR,
+    P2_MAIN_COLOUR,
+    P2_SUB_COLOUR,
+    bool:P2_OVERRIDE,
+    Float:P2_MIN,
+    Float:P2_MAX,
+    Float:P2_VALUE,
+    Float:P2_SUB_MIN,
+    Float:P2_SUB_MAX,
+    progressbar_direction:P2_DIRECTION,
+    PlayerText:P2_BACK,
+    PlayerText:P2_FILL,
+    PlayerText:P2_SUB,
+    PlayerText:P2_MAIN
 };
 
-enum E_BAR_TEXT_DRAW {
-	PlayerText:pbar_back,
-	PlayerText:pbar_fill,
-	PlayerText:pbar_main
-}
-
-enum E_PROGRESSBAR_BOUNDRY {
-	Float:E_PBAR_BACKGROUND_POS_X,
-	Float:E_PBAR_BACKGROUND_POS_Y,
-	Float:E_PBAR_BACKGROUND_RIGHT,
-	Float:E_PBAR_BACKGROUND_HEIGHT,
-	Float:E_PBAR_FILLER_POS_X,
-	Float:E_PBAR_FILLER_POS_Y,
-	Float:E_PBAR_FILLER_RIGHT,
-	Float:E_PBAR_FILLER_HEIGHT,
-	Float:E_PBAR_VALUE_POS_X,
-	Float:E_PBAR_VALUE_POS_Y,
-	Float:E_PBAR_VALUE_RIGHT,
-	Float:E_PBAR_VALUE_HEIGHT,
+enum _:E_PROGRESS2_RECT {
+    Float:P2_RECT_X,
+    Float:P2_RECT_Y,
+    Float:P2_RECT_W,
+    Float:P2_RECT_H
 };
 
-static PlayerText:pbar_TextDraw[MAX_PLAYERS][MAX_PLAYER_BARS][E_BAR_TEXT_DRAW];
+static Pool:P2_Pools[MAX_PLAYERS];
 
-new
-	#if(defined _INC_y_iterate)
-		Iterator:pbar_Index[MAX_PLAYERS]<PlayerBar:(_:MAX_PLAYER_BARS)>,
-	#endif
-	pbar_Data[MAX_PLAYERS][MAX_PLAYER_BARS][E_BAR_DATA]
-;
-static bool:is_progressbar_initialised = false;
-
-//	Reset info of player progress bar.
-stock PlayerBarUI_ResetPlayerItem(const playerid, const PlayerBar:barid) {
-	pbar_TextDraw[playerid][barid][pbar_back] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_TextDraw[playerid][barid][pbar_fill] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_TextDraw[playerid][barid][pbar_main] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_Data[playerid][barid][is_created] = false;
+static stock bool:P2_IsPlayerValid(playerid) {
+    return playerid >= 0 && playerid < MAX_PLAYERS;
 }
 
-//	Reset info of all bars for one player.
-stock PlayerBarUI_ResetPlayer(const playerid) {
-	for(new PlayerBar:barid = PlayerBar:0; barid < MAX_PLAYER_BARS; ++barid) {
-		PlayerBarUI_ResetPlayerItem(playerid, barid);
-	}
-}
-//	Reset all bars for all players.
-stock PlayerBarUI_ResetAll() {
-	for(new playerid = 0; playerid < MAX_PLAYERS; ++playerid) {
-		PlayerBarUI_ResetPlayer(playerid);
-	}
-	is_progressbar_initialised = true;
-}
-//	Returns free player progress bar.
-stock PlayerBar:PlayerBarUI_FindFree(const playerid) {
-	for(new PlayerBar:barid = PlayerBar:0; barid < MAX_PLAYER_BARS; ++barid) {
-		if( !pbar_Data[playerid][barid][is_created] ) {
-			return barid;
-		}
-	}
-	return INVALID_PLAYER_BAR_ID;
-}
-//	Returns true if value-textdraw needs to be drawn due of current value relation to min/max values.
-static stock bool:PlayerBarUI_isNeedToDrawValue(const progressbar_direction:direction, const Float:cur_value, const Float:min_value, const Float:max_value) {
-	if( direction == BAR_DIRECTION_HORIZONTAL_FROM_0 || direction == BAR_DIRECTION_VERTICAL_FROM_0 ) {
-		if( max_value < 0.0 ) {
-			return (cur_value < max_value);
-		} else if( min_value > 0.0 ) {
-			return (cur_value > min_value);
-		} else {
-			return (floatabs(cur_value) > 0.001 * (max_value - min_value));
-		}
-	} else {
-		return (cur_value > min_value);
-	}
+static stock bool:P2_GetData(playerid, PlayerBar:barid, data[E_PROGRESS2_DATA]) {
+    return P2_IsPlayerValid(playerid) && pool_valid(P2_Pools[playerid]) && pool_has(P2_Pools[playerid], _:barid) && pool_get_arr(P2_Pools[playerid], _:barid, data);
 }
 
-forward PlayerBar:CreatePlayerProgressBar(
-	const playerid,
-	const Float:x, const Float:y,
-	const Float:width = 55.5, const Float:height = 3.2,
-	const colour = 0xFF1C1CFF,
-	const Float:max = 100.0,
-	const progressbar_direction:direction = BAR_DIRECTION_RIGHT
-);
-forward Float:GetPlayerProgressBarValue(const playerid, const PlayerBar:barid);
-
-stock PlayerBar:CreatePlayerProgressBar(
-	const playerid,
-	const Float:x, const Float:y,
-	const Float:width = 55.5, const Float:height = 3.2,
-	const colour = 0xFF1C1CFF,
-	const Float:max = 100.0,
-	const progressbar_direction:direction = BAR_DIRECTION_RIGHT
-) {
-	if( !IsPlayerConnected(playerid) ) {
-		#if(defined _logger_included)
-		Logger_Err("attempt to create player progress bar for invalid player",
-			Logger_I("playerid", playerid));
-		#endif
-		return INVALID_PLAYER_BAR_ID;
-	}
-	if( !is_progressbar_initialised ) {	// auto initialisation at first progress bar creation.
-		PlayerBarUI_ResetAll();
-	}
-
-	#if(defined _INC_y_iterate)
-	new PlayerBar:barid = PlayerBar:Iter_Free(pbar_Index[playerid]);
-
-	if( barid == PlayerBar:ITER_NONE ) {
-		#if(defined _logger_included)
-		Logger_Err("MAX_PLAYER_BARS limit reached.");
-		#endif
-		return INVALID_PLAYER_BAR_ID;
-	}
-	#else
-	new PlayerBar:barid = PlayerBarUI_FindFree(playerid);
-	if( barid == INVALID_PLAYER_BAR_ID ) {
-		#if(defined _logger_included)
-		Logger_Err("MAX_PLAYER_BARS limit reached.");
-		#endif
-		return INVALID_PLAYER_BAR_ID;
-	}
-	#endif
-
-	pbar_TextDraw[playerid][barid][pbar_back] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_TextDraw[playerid][barid][pbar_fill] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_TextDraw[playerid][barid][pbar_main] = PlayerText:INVALID_TEXT_DRAW;
-	pbar_Data[playerid][barid][is_created] = true;
-	pbar_Data[playerid][barid][pbar_show] = false;
-	pbar_Data[playerid][barid][pbar_posX] = x;
-	pbar_Data[playerid][barid][pbar_posY] = y;
-	pbar_Data[playerid][barid][pbar_width] = width;
-	pbar_Data[playerid][barid][pbar_height] = height;
-	pbar_Data[playerid][barid][pbar_colour] = colour;
-	pbar_Data[playerid][barid][pbar_minValue] = 0.0;
-	pbar_Data[playerid][barid][pbar_maxValue] = max;
-	pbar_Data[playerid][barid][pbar_progressValue] = 0.0;
-	pbar_Data[playerid][barid][pbar_direction] = direction;
-	pbar_Data[playerid][barid][E_PADDING_X] = 1.2;
-	pbar_Data[playerid][barid][E_PADDING_Y] = 1.0;
-
-	#if(defined _INC_y_iterate)
-	Iter_Add(pbar_Index[playerid], barid);
-	#endif
-
-	_progress2_renderBar(playerid, barid);
-
-	return barid;
+static stock bool:P2_SetData(playerid, PlayerBar:barid, const data[E_PROGRESS2_DATA]) {
+    if (!P2_IsPlayerValid(playerid) || !pool_valid(P2_Pools[playerid]) || !pool_has(P2_Pools[playerid], _:barid)) {
+        return false;
+    }
+    pool_set_arr(P2_Pools[playerid], _:barid, data);
+    return true;
 }
 
-stock DestroyPlayerProgressBar(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	_ptextdraw_destroy_array(playerid, pbar_TextDraw[playerid][barid]);
-
-	pbar_Data[playerid][barid][is_created] = false;
-	#if(defined _INC_y_iterate)
-	Iter_Remove(pbar_Index[playerid], barid);
-	#endif
-
-	return 1;
+static stock Float:P2_Clamp(Float:value, Float:minValue, Float:maxValue) {
+    if (value < minValue) return minValue;
+    if (value > maxValue) return maxValue;
+    return value;
 }
 
-stock bool:IsPlayerProgressBarVisible(const playerid, const PlayerBar:barid) {
-	return (IsValidPlayerProgressBar(playerid, barid) && pbar_Data[playerid][barid][pbar_show]);
-}
-stock ShowPlayerProgressBar(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_show] = true;
-
-	PlayerTextDrawShow(playerid, pbar_TextDraw[playerid][barid][pbar_back]);
-	PlayerTextDrawShow(playerid, pbar_TextDraw[playerid][barid][pbar_fill]);
-	PlayerTextDrawShow(playerid, pbar_TextDraw[playerid][barid][pbar_main]);
-
-	return 1;
+static stock P2_Normalise(&Float:a, &Float:b) {
+    if (a > b) {
+        new Float:temporary = a;
+        a = b;
+        b = temporary;
+    }
 }
 
-stock HidePlayerProgressBar(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_show] = false;
-
-	PlayerTextDrawHide(playerid, pbar_TextDraw[playerid][barid][pbar_back]);
-	PlayerTextDrawHide(playerid, pbar_TextDraw[playerid][barid][pbar_fill]);
-	PlayerTextDrawHide(playerid, pbar_TextDraw[playerid][barid][pbar_main]);
-
-	return 1;
+static stock P2_DestroyTextDraws(playerid, data[E_PROGRESS2_DATA]) {
+    if (data[P2_BACK] != PlayerText:INVALID_TEXT_DRAW) PlayerTextDrawDestroy(playerid, data[P2_BACK]);
+    if (data[P2_FILL] != PlayerText:INVALID_TEXT_DRAW) PlayerTextDrawDestroy(playerid, data[P2_FILL]);
+    if (data[P2_SUB] != PlayerText:INVALID_TEXT_DRAW) PlayerTextDrawDestroy(playerid, data[P2_SUB]);
+    if (data[P2_MAIN] != PlayerText:INVALID_TEXT_DRAW) PlayerTextDrawDestroy(playerid, data[P2_MAIN]);
+    data[P2_BACK] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_FILL] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_SUB] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_MAIN] = PlayerText:INVALID_TEXT_DRAW;
+    return 1;
 }
 
-stock IsValidPlayerProgressBar(const playerid, const PlayerBar:barid) {
-	#if(defined _INC_y_iterate)
-		return Iter_Contains(pbar_Index[playerid], barid);
-	#else
-		if( INVALID_PLAYER_BAR_ID < barid && barid < MAX_PLAYER_BARS ) {
-			return pbar_Data[playerid][barid][is_created];
-		}
-		return false;
-	#endif
+static stock PlayerText:P2_CreateBox(playerid, const rect[E_PROGRESS2_RECT], colour) {
+    new PlayerText:textdraw = CreatePlayerTextDraw(playerid, rect[P2_RECT_X], rect[P2_RECT_Y], "_");
+    if (textdraw == PlayerText:INVALID_TEXT_DRAW) return textdraw;
+    PlayerTextDrawTextSize(playerid, textdraw, rect[P2_RECT_X] + rect[P2_RECT_W], 0.0);
+    PlayerTextDrawLetterSize(playerid, textdraw, 1.0, rect[P2_RECT_H] * 0.1);
+    P2_PlayerTextDrawColour(playerid, textdraw, 0x00000000);
+    new bool:hasArea = rect[P2_RECT_W] > 0.001 && rect[P2_RECT_H] > 0.001;
+    PlayerTextDrawUseBox(playerid, textdraw, hasArea);
+    P2_PlayerTextDrawBoxColour(playerid, textdraw, hasArea ? colour : 0x00000000);
+    return textdraw;
 }
 
-// pbar_posX
-// pbar_posY
-stock GetPlayerProgressBarPos(const playerid, const PlayerBar:barid, &Float:x, &Float:y) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	x = pbar_Data[playerid][barid][pbar_posX];
-	y = pbar_Data[playerid][barid][pbar_posY];
-
-	return 1;
-}
-
-stock SetPlayerProgressBarPos(const playerid, const PlayerBar:barid, const Float:x, const Float:y) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return false;
-	}
-
-	pbar_Data[playerid][barid][pbar_posX] = x;
-	pbar_Data[playerid][barid][pbar_posY] = y;
-
-	_progress2_renderBar(playerid, barid);
-
-	return true;
-}
-
-// pbar_width
-stock Float:GetPlayerProgressBarWidth(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return INVALID_PLAYER_BAR_VALUE;
-	}
-
-	return pbar_Data[playerid][barid][pbar_width];
-}
-
-stock SetPlayerProgressBarWidth(const playerid, const PlayerBar:barid, const Float:width) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_width] = width;
-
-	_progress2_renderBar(playerid, barid);
-
-	return 1;
-}
-
-// pbar_height
-stock Float:GetPlayerProgressBarHeight(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return INVALID_PLAYER_BAR_VALUE;
-	}
-
-	return pbar_Data[playerid][barid][pbar_height];
-}
-
-stock SetPlayerProgressBarHeight(const playerid, const PlayerBar:barid, const Float:height) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_height] = height;
-
-	_progress2_renderBar(playerid, barid);
-
-	return 1;
-}
-
-// pbar_colour
-stock GetPlayerProgressBarColour(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	return pbar_Data[playerid][barid][pbar_colour];
-}
-
-stock SetPlayerProgressBarColour(const playerid, const PlayerBar:barid, const colour) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_colour] = colour;
-
-	PlayerTextDrawBoxColour(playerid, pbar_TextDraw[playerid][barid][pbar_back], 0x00000000 | (colour & 0x000000FF));
-	PlayerTextDrawBoxColour(playerid, pbar_TextDraw[playerid][barid][pbar_fill], (colour & 0xFFFFFF00) | (0x66 & ((colour & 0x000000FF) / 2)));
-	PlayerTextDrawBoxColour(playerid, pbar_TextDraw[playerid][barid][pbar_main], colour);
-
-	return 1;
-}
-
-stock Float:GetPlayerProgressBarMinValue(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return INVALID_PLAYER_BAR_VALUE;
-	}
-	return pbar_Data[playerid][barid][pbar_minValue];
-}
-
-stock SetPlayerProgressBarMinValue(const playerid, const PlayerBar:barid, const Float:min_value) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-	pbar_Data[playerid][barid][pbar_minValue] = min_value;
-	SetPlayerProgressBarValue(playerid, barid, pbar_Data[playerid][barid][pbar_progressValue]);
-	return 1;
-}
-stock Float:GetPlayerProgressBarMaxValue(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return INVALID_PLAYER_BAR_VALUE;
-	}
-
-	return pbar_Data[playerid][barid][pbar_maxValue];
-}
-
-stock SetPlayerProgressBarMaxValue(const playerid, const PlayerBar:barid, const Float:max) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_maxValue] = max;
-	SetPlayerProgressBarValue(playerid, barid, pbar_Data[playerid][barid][pbar_progressValue]);
-
-	return 1;
-}
-
-// pbar_progressValue
-stock SetPlayerProgressBarValue(const playerid, const PlayerBar:barid, Float:value) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-	new
-		boundary[E_PROGRESSBAR_BOUNDRY],
-		Float:min_value = pbar_Data[playerid][barid][pbar_minValue],
-		Float:max_value = pbar_Data[playerid][barid][pbar_maxValue],
-		progressbar_direction:direction = pbar_Data[playerid][barid][pbar_direction],
-		bool:draw_main,
-		color = pbar_Data[playerid][barid][pbar_colour],
-		PlayerText:ptd_main = pbar_TextDraw[playerid][barid][pbar_main]
-	;
-	if( value < min_value ) {
-		value = min_value;
-	} else if( value > max_value ) {
-		value = max_value;
-	}
-	pbar_Data[playerid][barid][pbar_progressValue] = value;
-	draw_main = PlayerBarUI_isNeedToDrawValue(direction, value, min_value, max_value);
-	PlayerBarUI_computeBoundry(playerid, barid, boundary);
-
-	#if defined PlayerTextDrawSetPos
-	{
-		PlayerTextDrawSetPos(playerid, ptd_main, boundary[E_PBAR_VALUE_POS_X], boundary[E_PBAR_VALUE_POS_Y]);
-		PlayerTextDrawTextSize(playerid, ptd_main, boundary[E_PBAR_VALUE_RIGHT], 0.0);
-		PlayerTextDrawLetterSize(playerid, ptd_main, 1.0, boundary[E_PBAR_VALUE_HEIGHT]);
-		PlayerTextDrawUseBox(playerid, ptd_main, draw_main);
-	}
-	#else
-	{	// Textdraw set position not found. Set with recreation.
-		PlayerTextDrawDestroy(playerid, ptd_main);
-		ptd_main = CreatePlayerTextDraw(
-			playerid,
-			boundary[E_PBAR_VALUE_POS_X],
-			boundary[E_PBAR_VALUE_POS_Y],
-			"_"
-		);
-		new PlayerText:ptd_back = pbar_TextDraw[playerid][barid][pbar_back],
-			PlayerText:ptd_fill = pbar_TextDraw[playerid][barid][pbar_fill]
-		;
-		if(	// Check in new main textdraw is not under filler/background.
-			(ptd_fill != PlayerText:INVALID_TEXT_DRAW && ptd_fill < ptd_main) ||
-			(ptd_back != PlayerText:INVALID_TEXT_DRAW && ptd_back < ptd_main)
-		) {
-			PlayerTextDrawTextSize(playerid, ptd_main, boundary[E_PBAR_VALUE_RIGHT], 0.0);
-			PlayerTextDrawLetterSize(playerid, ptd_main, 1.0, boundary[E_PBAR_VALUE_HEIGHT]);
-			PlayerTextDrawUseBox(playerid, ptd_main, draw_main);
-			pbar_TextDraw[playerid][barid][pbar_main] = ptd_main;
-		} else {	// Rare case: main/value textdraw was created UNDER(with lower ID than) filler/background textdraw -> recreate whole bar again.
-			PlayerTextDrawDestroy(playerid, ptd_back);
-			PlayerTextDrawDestroy(playerid, ptd_fill);
-			PlayerTextDrawDestroy(playerid, ptd_main);
-			PlayerBarUI_createGeometry(playerid, barid, boundary, color, draw_main);
-		}
-	}
-	#endif
-	SetPlayerProgressBarColour(playerid, barid, color);
-
-	if( pbar_Data[playerid][barid][pbar_show] ) {
-		ShowPlayerProgressBar(playerid, barid);
-	}
-	return 1;
-}
-
-stock Float:GetPlayerProgressBarValue(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return INVALID_PLAYER_BAR_VALUE;
-	}
-
-	return pbar_Data[playerid][barid][pbar_progressValue];
-}
-
-// pbar_direction
-stock progressbar_direction:GetPlayerProgressBarDirection(const playerid, const PlayerBar:barid) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return progressbar_direction:BAR_DIRECTION_RIGHT;
-	}
-
-	return pbar_Data[playerid][barid][pbar_direction];
-}
-
-stock SetPlayerProgressBarDirection(const playerid, const PlayerBar:barid, const progressbar_direction:direction) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-
-	pbar_Data[playerid][barid][pbar_direction] = direction;
-	_progress2_renderBar(playerid, barid);
-
-	return 1;
-}
-
-stock GetPlayerProgressBarPadding(const playerid, const PlayerBar:barid, &Float:padding_x, &Float:padding_y) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-	padding_x = pbar_Data[playerid][barid][E_PADDING_X];
-	padding_y = pbar_Data[playerid][barid][E_PADDING_Y];
-	return 1;
-}
-stock SetPlayerProgressBarPadding(const playerid, const PlayerBar:barid, const Float:padding_x, const Float:padding_y) {
-	if( !IsValidPlayerProgressBar(playerid, barid) ) {
-		return 0;
-	}
-	pbar_Data[playerid][barid][E_PADDING_X] = padding_x;
-	pbar_Data[playerid][barid][E_PADDING_Y] = padding_y;
-	_progress2_renderBar(playerid, barid);
-	return 1;
-}
-
-/*
-	Internal
-*/
-static PlayerBarUI_createGeometry(const playerid, const PlayerBar:barid, const boundary[E_PROGRESSBAR_BOUNDRY], const color, const bool:draw_main) {
-	new PlayerText:ptd_back, PlayerText:ptd_fill, PlayerText:ptd_main;
-	ptd_back = CreatePlayerTextDraw(playerid, boundary[E_PBAR_BACKGROUND_POS_X], boundary[E_PBAR_BACKGROUND_POS_Y], "_");
-	PlayerTextDrawTextSize		(playerid, ptd_back, boundary[E_PBAR_BACKGROUND_RIGHT], 0.0);
-	PlayerTextDrawLetterSize	(playerid, ptd_back, 1.0, boundary[E_PBAR_BACKGROUND_HEIGHT]);
-	PlayerTextDrawUseBox		(playerid, ptd_back, true);
-
-	ptd_fill = CreatePlayerTextDraw(playerid, boundary[E_PBAR_FILLER_POS_X], boundary[E_PBAR_FILLER_POS_Y], "_");
-	PlayerTextDrawTextSize		(playerid, ptd_fill, boundary[E_PBAR_FILLER_RIGHT], 0.0);
-	PlayerTextDrawLetterSize	(playerid, ptd_fill, 1.0, boundary[E_PBAR_FILLER_HEIGHT]);
-	PlayerTextDrawUseBox		(playerid, ptd_fill, true);
-
-	ptd_main = CreatePlayerTextDraw(playerid, boundary[E_PBAR_VALUE_POS_X], boundary[E_PBAR_VALUE_POS_Y], "_");
-	PlayerTextDrawTextSize(playerid, ptd_main, boundary[E_PBAR_VALUE_RIGHT], 0.0);
-	PlayerTextDrawLetterSize(playerid, ptd_main, 1.0, boundary[E_PBAR_VALUE_HEIGHT]);
-	PlayerTextDrawUseBox		(playerid, ptd_main, draw_main);
-
-	pbar_TextDraw[playerid][barid][pbar_back] = ptd_back;
-	pbar_TextDraw[playerid][barid][pbar_fill] = ptd_fill;
-	pbar_TextDraw[playerid][barid][pbar_main] = ptd_main;
-	SetPlayerProgressBarColour(playerid, barid, color);
-}
-
-_progress2_renderBar(const playerid, const PlayerBar:barid) {
-	if(
-		!IsPlayerConnected(playerid) ||
-		!IsValidPlayerProgressBar(playerid, barid)
-	) {
-		return false;
-	}
-
-	new
-		PlayerText:old_textdraw_array[E_BAR_TEXT_DRAW],
-		boundary[E_PROGRESSBAR_BOUNDRY],
-		Float:min_value = pbar_Data[playerid][barid][pbar_minValue],
-		Float:max_value = pbar_Data[playerid][barid][pbar_maxValue],
-		Float:cur_value = pbar_Data[playerid][barid][pbar_progressValue],
-		progressbar_direction:direction = pbar_Data[playerid][barid][pbar_direction],
-		bool:draw_main,
-		color = pbar_Data[playerid][barid][pbar_colour],
-		PlayerText:ptd_back,
-		PlayerText:ptd_fill,
-		PlayerText:ptd_main
-	;
-	old_textdraw_array = pbar_TextDraw[playerid][barid];
-	_ptextdraw_destroy_array(playerid, old_textdraw_array);
-
-	//	Computing normalized sizes and corner positions in canvas pixels.
-	draw_main = PlayerBarUI_isNeedToDrawValue(direction, cur_value, min_value, max_value);
-	PlayerBarUI_computeBoundry(playerid, barid, boundary);
-
-	PlayerBarUI_createGeometry(playerid, barid, boundary, color, draw_main);
-	ptd_back = pbar_TextDraw[playerid][barid][pbar_main];
-	ptd_fill = pbar_TextDraw[playerid][barid][pbar_fill];
-	ptd_main = pbar_TextDraw[playerid][barid][pbar_back];
-
-	//	Fixing very special bug:
-	//		Past versions of progress bars never hide destroyed textdraws from previous state (PlayerTextDrawDestroy doesn't hiding anything).
-	//		ProgressBar was always hopes that textdraw IDs will be same after bar recreation.
-	//		That can lead to some of bar's textdraw still drawn on player screen.
-	//		You can reproduce:
-	//		1) Create some of your textdraws.
-	//		2) Create progress bar.
-	//		3) Remove some previous textdraws.
-	//		4) Recreate progress bar.
-	//		5) Do not create & show textdraws anymore.
-	{
-		new E_BAR_TEXT_DRAW:td_slot_old,
-			E_BAR_TEXT_DRAW:td_slot_new,
-			PlayerText:old_textdraw_item
-		;
-		for(td_slot_old = E_BAR_TEXT_DRAW:0; td_slot_old < E_BAR_TEXT_DRAW:sizeof(old_textdraw_array); ++td_slot_old) {
-			old_textdraw_item = old_textdraw_array[td_slot_old];
-			for(td_slot_new = E_BAR_TEXT_DRAW:0; td_slot_new < E_BAR_TEXT_DRAW:sizeof(old_textdraw_array); ++td_slot_new) {
-				if(
-					old_textdraw_item != ptd_back &&
-					old_textdraw_item != ptd_fill &&
-					old_textdraw_item != ptd_main
-				) {
-					PlayerTextDrawHide(playerid, old_textdraw_item);	// Hiding after destroying? Just send RPC.
-				}
-			}
-		}
-	}
-
-	if( pbar_Data[playerid][barid][pbar_show] ) {
-		ShowPlayerProgressBar(playerid, barid);
-	}
-
-	return true;
-}
-#if(defined _INC_y_hooks)
-hook OnScriptInit() {
-	PlayerBarUI_ResetAll();
-	#if(defined _INC_y_iterate)
-	Iter_Init(pbar_Index);
-	#endif
-}
-
-hook OnPlayerDisconnect(playerid, reason) {
-	#if(defined _INC_y_iterate)
-	Iter_Clear(pbar_Index[playerid]);
-	#endif
-}
-
-hook OnScriptExit() {
-	for(new i = 0; i < MAX_PLAYERS; i++) {
-		if( IsPlayerConnected(i) ) {
-			DestroyAllPlayerProgressBars(i);
-		}
-	}
+#if defined _INC_open_mp || defined _TDS_player_included
+static stock P2_UpdateBox(playerid, PlayerText:textdraw, const rect[E_PROGRESS2_RECT], colour) {
+    new bool:hasArea = rect[P2_RECT_W] > 0.001 && rect[P2_RECT_H] > 0.001;
+    PlayerTextDrawSetPos(playerid, textdraw, rect[P2_RECT_X], rect[P2_RECT_Y]);
+    PlayerTextDrawTextSize(playerid, textdraw, rect[P2_RECT_X] + rect[P2_RECT_W], 0.0);
+    PlayerTextDrawLetterSize(playerid, textdraw, 1.0, rect[P2_RECT_H] * 0.1);
+    P2_PlayerTextDrawColour(playerid, textdraw, 0x00000000);
+    PlayerTextDrawUseBox(playerid, textdraw, hasArea);
+    P2_PlayerTextDrawBoxColour(playerid, textdraw, hasArea ? colour : 0x00000000);
+    return 1;
 }
 #endif
 
-stock DestroyAllPlayerProgressBars(const playerid) {
-	for(new PlayerBar:i = PlayerBar:0; i < MAX_PLAYER_BARS; i++) {
-		DestroyPlayerProgressBar(playerid, i);
-	}
-
-	return 1;
+static stock bool:P2_ComputeRange(const data[E_PROGRESS2_DATA], Float:fromValue, Float:toValue, rect[E_PROGRESS2_RECT]) {
+    new Float:range = data[P2_MAX] - data[P2_MIN];
+    if (range <= 0.0) return false;
+    fromValue = P2_Clamp(fromValue, data[P2_MIN], data[P2_MAX]);
+    toValue = P2_Clamp(toValue, data[P2_MIN], data[P2_MAX]);
+    new Float:fromRatio = (fromValue - data[P2_MIN]) / range;
+    new Float:toRatio = (toValue - data[P2_MIN]) / range;
+    P2_Normalise(fromRatio, toRatio);
+    new Float:innerX = data[P2_X] + data[P2_BORDER_LEFT];
+    new Float:innerY = data[P2_Y] + data[P2_BORDER_TOP];
+    new Float:innerW = data[P2_WIDTH] - data[P2_BORDER_LEFT] - data[P2_BORDER_RIGHT];
+    new Float:innerH = data[P2_HEIGHT] - data[P2_BORDER_TOP] - data[P2_BORDER_BOTTOM];
+    switch (data[P2_DIRECTION]) {
+        case BAR_DIRECTION_RIGHT, BAR_DIRECTION_HORIZONTAL_FROM_0, BAR_DIRECTION_HORIZONTAL_MIDDLE: {
+            rect[P2_RECT_X] = innerX + innerW * fromRatio;
+            rect[P2_RECT_Y] = innerY;
+            rect[P2_RECT_W] = innerW * (toRatio - fromRatio);
+            rect[P2_RECT_H] = innerH;
+        }
+        case BAR_DIRECTION_LEFT: {
+            rect[P2_RECT_X] = innerX + innerW * (1.0 - toRatio);
+            rect[P2_RECT_Y] = innerY;
+            rect[P2_RECT_W] = innerW * (toRatio - fromRatio);
+            rect[P2_RECT_H] = innerH;
+        }
+        case BAR_DIRECTION_DOWN: {
+            rect[P2_RECT_X] = innerX;
+            rect[P2_RECT_Y] = innerY + innerH * fromRatio;
+            rect[P2_RECT_W] = innerW;
+            rect[P2_RECT_H] = innerH * (toRatio - fromRatio);
+        }
+        case BAR_DIRECTION_UP, BAR_DIRECTION_VERTICAL_FROM_0: {
+            new Float:heightRatio = toRatio - fromRatio;
+            rect[P2_RECT_X] = innerX;
+            rect[P2_RECT_Y] = innerY + innerH * (1.0 - toRatio) - innerH * P2_VERTICAL_BASELINE_RATIO * (1.0 - heightRatio);
+            rect[P2_RECT_W] = innerW;
+            rect[P2_RECT_H] = innerH * heightRatio;
+        }
+        case BAR_DIRECTION_VERTICAL_MIDDLE: {
+            rect[P2_RECT_X] = innerX;
+            rect[P2_RECT_Y] = innerY + innerH * (1.0 - toRatio);
+            rect[P2_RECT_W] = innerW;
+            rect[P2_RECT_H] = innerH * (toRatio - fromRatio);
+        }
+        default: return false;
+    }
+    return true;
 }
 
-static stock bar_getRatios(const progressbar_direction:direction, const Float:cur_value, const Float:min_value, const Float:max_value, &Float:ratio_from, &Float:ratio_to) {
-	new Float:range_value = max_value - min_value;
-	if( direction == BAR_DIRECTION_HORIZONTAL_FROM_0 || direction == BAR_DIRECTION_VERTICAL_FROM_0 ) {	// From 0.
-		if( max_value < 0.0 ) {
-			ratio_from = 1.0;
-		} else if( min_value > 0.0 ) {
-			ratio_from = 0.0;
-		} else {
-			ratio_from = -min_value / range_value;
-		}
-	} else {
-		ratio_from = 0.0;
-	}
-	ratio_to = (cur_value - min_value) / range_value;
+static stock bool:P2_Render(playerid, PlayerBar:barid) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return false;
+    new bool:wasVisible = data[P2_VISIBLE];
+    new backRect[E_PROGRESS2_RECT], fillRect[E_PROGRESS2_RECT], mainRect[E_PROGRESS2_RECT], subRect[E_PROGRESS2_RECT];
+    backRect[P2_RECT_X] = data[P2_X];
+    backRect[P2_RECT_Y] = data[P2_Y];
+    backRect[P2_RECT_W] = data[P2_WIDTH];
+    backRect[P2_RECT_H] = data[P2_HEIGHT];
+    fillRect[P2_RECT_X] = data[P2_X] + data[P2_BORDER_LEFT];
+    fillRect[P2_RECT_Y] = data[P2_Y] + data[P2_BORDER_TOP];
+    fillRect[P2_RECT_W] = data[P2_WIDTH] - data[P2_BORDER_LEFT] - data[P2_BORDER_RIGHT];
+    fillRect[P2_RECT_H] = data[P2_HEIGHT] - data[P2_BORDER_TOP] - data[P2_BORDER_BOTTOM];
+    new Float:origin = data[P2_MIN];
+    if (data[P2_DIRECTION] == BAR_DIRECTION_HORIZONTAL_FROM_0 || data[P2_DIRECTION] == BAR_DIRECTION_VERTICAL_FROM_0) {
+        origin = P2_Clamp(0.0, data[P2_MIN], data[P2_MAX]);
+    } else if (data[P2_DIRECTION] == BAR_DIRECTION_HORIZONTAL_MIDDLE || data[P2_DIRECTION] == BAR_DIRECTION_VERTICAL_MIDDLE) {
+        new Float:middle = (data[P2_MIN] + data[P2_MAX]) * 0.5;
+        new Float:distance = floatabs(data[P2_VALUE] - data[P2_MIN]) * 0.5;
+        if (!P2_ComputeRange(data, middle - distance, middle + distance, mainRect)) return false;
+    }
+    if (data[P2_DIRECTION] != BAR_DIRECTION_HORIZONTAL_MIDDLE && data[P2_DIRECTION] != BAR_DIRECTION_VERTICAL_MIDDLE) {
+        if (!P2_ComputeRange(data, origin, data[P2_VALUE], mainRect)) return false;
+    }
+    if (!P2_ComputeRange(data, data[P2_SUB_MIN], data[P2_SUB_MAX], subRect)) return false;
+    if (data[P2_BACK] == PlayerText:INVALID_TEXT_DRAW) {
+        data[P2_BACK] = P2_CreateBox(playerid, backRect, data[P2_BACK_COLOUR]);
+        data[P2_FILL] = P2_CreateBox(playerid, fillRect, data[P2_FILL_COLOUR]);
+        if (data[P2_OVERRIDE]) {
+            data[P2_MAIN] = P2_CreateBox(playerid, mainRect, data[P2_MAIN_COLOUR]);
+            data[P2_SUB] = P2_CreateBox(playerid, subRect, data[P2_SUB_COLOUR]);
+        } else {
+            data[P2_SUB] = P2_CreateBox(playerid, subRect, data[P2_SUB_COLOUR]);
+            data[P2_MAIN] = P2_CreateBox(playerid, mainRect, data[P2_MAIN_COLOUR]);
+        }
+        if (data[P2_BACK] == PlayerText:INVALID_TEXT_DRAW || data[P2_FILL] == PlayerText:INVALID_TEXT_DRAW || data[P2_SUB] == PlayerText:INVALID_TEXT_DRAW || data[P2_MAIN] == PlayerText:INVALID_TEXT_DRAW) {
+            P2_DestroyTextDraws(playerid, data);
+            P2_SetData(playerid, barid, data);
+            return false;
+        }
+        P2_SetData(playerid, barid, data);
+        if (wasVisible) ShowPlayerProgressBar(playerid, barid);
+        return true;
+    }
+#if defined _INC_open_mp || defined _TDS_player_included
+    P2_UpdateBox(playerid, data[P2_BACK], backRect, data[P2_BACK_COLOUR]);
+    P2_UpdateBox(playerid, data[P2_FILL], fillRect, data[P2_FILL_COLOUR]);
+    P2_UpdateBox(playerid, data[P2_SUB], subRect, data[P2_SUB_COLOUR]);
+    P2_UpdateBox(playerid, data[P2_MAIN], mainRect, data[P2_MAIN_COLOUR]);
+    if (wasVisible) {
+        PlayerTextDrawShow(playerid, data[P2_BACK]);
+        PlayerTextDrawShow(playerid, data[P2_FILL]);
+        if (data[P2_OVERRIDE]) {
+            PlayerTextDrawShow(playerid, data[P2_MAIN]);
+            PlayerTextDrawShow(playerid, data[P2_SUB]);
+        } else {
+            PlayerTextDrawShow(playerid, data[P2_SUB]);
+            PlayerTextDrawShow(playerid, data[P2_MAIN]);
+        }
+    }
+    return true;
+#else
+    if (wasVisible) {
+        PlayerTextDrawHide(playerid, data[P2_BACK]);
+        PlayerTextDrawHide(playerid, data[P2_FILL]);
+        PlayerTextDrawHide(playerid, data[P2_SUB]);
+        PlayerTextDrawHide(playerid, data[P2_MAIN]);
+    }
+    P2_DestroyTextDraws(playerid, data);
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+#endif
 }
 
-static stock _ptextdraw_destroy_array(const playerid, const PlayerText:ptd_array[E_BAR_TEXT_DRAW]) {
-	for(new E_BAR_TEXT_DRAW:ptd_slot = E_BAR_TEXT_DRAW:0; ptd_slot < E_BAR_TEXT_DRAW:3; ++ptd_slot) {
-		PlayerTextDrawDestroy(playerid, ptd_array[ptd_slot]);
-	}
+stock PlayerBar:CreatePlayerProgressBar(playerid, Float:x, Float:y, Float:width = 55.5, Float:height = 3.2, colour = 0xFF1C1CFF, Float:max = 100.0, progressbar_direction:direction = BAR_DIRECTION_RIGHT) {
+    if (!P2_IsPlayerValid(playerid) || !IsPlayerConnected(playerid) || width <= 2.4 || height <= 2.2 || max <= 0.0 || (direction < BAR_DIRECTION_RIGHT || direction > BAR_DIRECTION_VERTICAL_MIDDLE)) return INVALID_PLAYER_BAR_ID;
+    if (!pool_valid(P2_Pools[playerid])) P2_Pools[playerid] = pool_new();
+    if (!pool_valid(P2_Pools[playerid])) return INVALID_PLAYER_BAR_ID;
+    new data[E_PROGRESS2_DATA];
+    data[P2_VISIBLE] = false;
+    data[P2_X] = x;
+    data[P2_Y] = y;
+    data[P2_WIDTH] = width;
+    data[P2_HEIGHT] = height;
+    data[P2_BORDER_LEFT] = 1.2;
+    data[P2_BORDER_TOP] = 1.0;
+    data[P2_BORDER_RIGHT] = 1.2;
+    data[P2_BORDER_BOTTOM] = 1.2;
+    data[P2_BACK_COLOUR] = 0x000000FF | (colour & 0x000000FF);
+    data[P2_FILL_COLOUR] = (colour & 0xFFFFFF00) | ((colour & 0x000000FF) / 2);
+    data[P2_MAIN_COLOUR] = colour;
+    data[P2_SUB_COLOUR] = 0x00000000;
+    data[P2_OVERRIDE] = false;
+    data[P2_MIN] = 0.0;
+    data[P2_MAX] = max;
+    data[P2_VALUE] = 0.0;
+    data[P2_SUB_MIN] = 0.0;
+    data[P2_SUB_MAX] = 0.0;
+    data[P2_DIRECTION] = direction;
+    data[P2_BACK] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_FILL] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_SUB] = PlayerText:INVALID_TEXT_DRAW;
+    data[P2_MAIN] = PlayerText:INVALID_TEXT_DRAW;
+    new PlayerBar:barid = PlayerBar:pool_add_arr(P2_Pools[playerid], data);
+    if (barid == INVALID_PLAYER_BAR_ID || !pool_has(P2_Pools[playerid], _:barid)) return INVALID_PLAYER_BAR_ID;
+    if (!P2_Render(playerid, barid)) {
+        pool_remove(P2_Pools[playerid], _:barid);
+        return INVALID_PLAYER_BAR_ID;
+    }
+    return barid;
 }
 
-static stock _normalise_range_f(&Float:value_a, &Float:value_b) {
-	if( value_a > value_b ) {
-		new Float:temp_value = value_b;
-		value_b = value_a;
-		value_a = temp_value;
-	}
+stock bool:IsValidPlayerProgressBar(playerid, PlayerBar:barid) {
+    return P2_IsPlayerValid(playerid) && pool_valid(P2_Pools[playerid]) && pool_has(P2_Pools[playerid], _:barid);
 }
 
-static stock PlayerBarUI_computeBoundry(const playerid, const PlayerBar:barid, boundary[E_PROGRESSBAR_BOUNDRY]) {
-	new
-		Float:pos_x, Float:pos_y,
-		Float:padding_x, Float:padding_y,
-		Float:width = pbar_Data[playerid][barid][pbar_width],
-		Float:height = pbar_Data[playerid][barid][pbar_height],
-		Float:min_value = pbar_Data[playerid][barid][pbar_minValue],
-		Float:max_value = pbar_Data[playerid][barid][pbar_maxValue],
-		Float:cur_value = pbar_Data[playerid][barid][pbar_progressValue],
-		progressbar_direction:direction = pbar_Data[playerid][barid][pbar_direction],
-		Float:outer_pos_x2, Float:outer_pos_y2,	// 'back' pos (right bottom corner)
-		Float:inner_pos_x1, Float:inner_pos_y1,	// 'fill' pos (left upper corner)
-		Float:inner_pos_x2, Float:inner_pos_y2,	// 'fill' pos (right bottom corner)
-		Float:inner_size_x, Float:inner_size_y,	// 'fill' size
-		Float:value_pos_x1, Float:value_pos_y1,
-		Float:value_pos_x2, Float:value_pos_y2,
-		Float:size_multiplier = direction_size_mult[direction],
-		bool:is_vertical = (direction > BAR_DIRECTION_HORIZONTAL_FROM_0),
-		Float:ratio_from, Float:ratio_to
-	;
-	GetPlayerProgressBarPos(playerid, barid, pos_x, pos_y);
-	GetPlayerProgressBarPadding(playerid, barid, padding_x, padding_y);
-	//	Computing normalized sizes and corner positions in canvas pixels.
-	outer_pos_x2 = pos_x + width;
-	outer_pos_y2 = pos_y + height;
-	inner_pos_x1 = pos_x + padding_x;
-	inner_pos_x2 = outer_pos_x2 - padding_x;
-	inner_pos_y1 = pos_y + padding_y;
-	inner_pos_y2 = outer_pos_y2 - padding_y;
-	inner_size_x = inner_pos_x2 - inner_pos_x1;
-	inner_size_y = inner_pos_y2 - inner_pos_y1;
-	bar_getRatios(direction, cur_value, min_value, max_value, ratio_from, ratio_to);
-	ratio_from *= size_multiplier;
-	ratio_to *= size_multiplier;
-	if( is_vertical ) {
-		value_pos_x1 = inner_pos_x1;
-		value_pos_x2 = inner_pos_x2;
-	} else {	// is horizontal.
-		value_pos_y1 = inner_pos_y1;
-		value_pos_y2 = inner_pos_y2;
-	}
-	switch(direction) {
-		case BAR_DIRECTION_RIGHT:				{ value_pos_x1 = inner_pos_x1; }
-		case BAR_DIRECTION_LEFT:				{ value_pos_x1 = inner_pos_x2; }
-		case BAR_DIRECTION_HORIZONTAL_FROM_0:	{ value_pos_x1 = inner_pos_x1; }
-		case BAR_DIRECTION_UP:					{ value_pos_y1 = inner_pos_y2; }
-		case BAR_DIRECTION_DOWN:				{ value_pos_y1 = inner_pos_y1; }
-		case BAR_DIRECTION_VERTICAL_FROM_0:		{ value_pos_y1 = inner_pos_y2; }
-	}
-	if( is_vertical ) {
-		value_pos_y2 = value_pos_y1;
-		value_pos_y1 += inner_size_y * ratio_from;
-		value_pos_y2 += inner_size_y * ratio_to;
-	} else {
-		value_pos_x2 = value_pos_x1;
-		value_pos_x1 += inner_size_x * ratio_from;
-		value_pos_x2 += inner_size_x * ratio_to;
-	}
-	// normalising ranges.
-	{
-		_normalise_range_f(value_pos_x1, value_pos_x2);
-		_normalise_range_f(value_pos_y1, value_pos_y2);
-	}
-	new Float:correction_x = 1.25;
-	value_pos_x1 += correction_x;
-	value_pos_x2 -= correction_x;
-	inner_pos_x1 += correction_x;
-	inner_pos_x2 -= correction_x;
+stock bool:IsPlayerProgressBarVisible(playerid, PlayerBar:barid) {
+    new data[E_PROGRESS2_DATA];
+    return P2_GetData(playerid, barid, data) && data[P2_VISIBLE];
+}
 
-	boundary[E_PBAR_BACKGROUND_POS_X] = pos_x;
-	boundary[E_PBAR_BACKGROUND_POS_Y] = pos_y;
-	boundary[E_PBAR_BACKGROUND_RIGHT] = outer_pos_x2;
-	boundary[E_PBAR_BACKGROUND_HEIGHT] = 0.1 * (outer_pos_y2 - pos_y);
-	boundary[E_PBAR_FILLER_POS_X] = inner_pos_x1;
-	boundary[E_PBAR_FILLER_POS_Y] = inner_pos_y1;
-	boundary[E_PBAR_FILLER_RIGHT] = inner_pos_x2;
-	boundary[E_PBAR_FILLER_HEIGHT] = 0.1 * (inner_pos_y2 - inner_pos_y1);
-	boundary[E_PBAR_VALUE_POS_X] = value_pos_x1;
-	boundary[E_PBAR_VALUE_POS_Y] = value_pos_y1;
-	boundary[E_PBAR_VALUE_RIGHT] = value_pos_x2;
-	boundary[E_PBAR_VALUE_HEIGHT] = 0.1 * (value_pos_y2 - value_pos_y1);
+stock ShowPlayerProgressBar(playerid, PlayerBar:barid) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[P2_VISIBLE] = true;
+    PlayerTextDrawShow(playerid, data[P2_BACK]);
+    PlayerTextDrawShow(playerid, data[P2_FILL]);
+    if (data[P2_OVERRIDE]) {
+        PlayerTextDrawShow(playerid, data[P2_MAIN]);
+        PlayerTextDrawShow(playerid, data[P2_SUB]);
+    } else {
+        PlayerTextDrawShow(playerid, data[P2_SUB]);
+        PlayerTextDrawShow(playerid, data[P2_MAIN]);
+    }
+    return P2_SetData(playerid, barid, data);
+}
+
+stock HidePlayerProgressBar(playerid, PlayerBar:barid) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[P2_VISIBLE] = false;
+    PlayerTextDrawHide(playerid, data[P2_BACK]);
+    PlayerTextDrawHide(playerid, data[P2_FILL]);
+    PlayerTextDrawHide(playerid, data[P2_SUB]);
+    PlayerTextDrawHide(playerid, data[P2_MAIN]);
+    return P2_SetData(playerid, barid, data);
+}
+
+stock DestroyPlayerProgressBar(playerid, PlayerBar:barid) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    if (data[P2_VISIBLE]) HidePlayerProgressBar(playerid, barid);
+    P2_DestroyTextDraws(playerid, data);
+    pool_remove(P2_Pools[playerid], _:barid);
+    return 1;
+}
+
+stock DestroyAllPlayerProgressBars(playerid) {
+    if (!P2_IsPlayerValid(playerid)) return 0;
+    if (!pool_valid(P2_Pools[playerid])) return 1;
+    new data[E_PROGRESS2_DATA];
+    for (new Iter:iterator = pool_iter(P2_Pools[playerid]); iter_inside(iterator); iter_move_next(iterator)) {
+        if (!iter_sizeof(iterator)) continue;
+        iter_get_arr(iterator, data);
+        if (data[P2_VISIBLE]) {
+            PlayerTextDrawHide(playerid, data[P2_BACK]);
+            PlayerTextDrawHide(playerid, data[P2_FILL]);
+            PlayerTextDrawHide(playerid, data[P2_SUB]);
+            PlayerTextDrawHide(playerid, data[P2_MAIN]);
+        }
+        P2_DestroyTextDraws(playerid, data);
+    }
+    pool_delete(P2_Pools[playerid]);
+    P2_Pools[playerid] = INVALID_POOL;
+    return 1;
+}
+
+stock GetPlayerProgressBarPos(playerid, PlayerBar:barid, &Float:x, &Float:y) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    x = data[P2_X]; y = data[P2_Y];
+    return 1;
+}
+
+stock SetPlayerProgressBarPos(playerid, PlayerBar:barid, Float:x, Float:y) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[P2_X] = x; data[P2_Y] = y;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock Float:GetPlayerProgressBarWidth(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_WIDTH] : INVALID_PLAYER_BAR_VALUE; }
+stock Float:GetPlayerProgressBarHeight(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_HEIGHT] : INVALID_PLAYER_BAR_VALUE; }
+stock GetPlayerProgressBarColour(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_MAIN_COLOUR] : 0; }
+stock GetPlayerProgressBarBackColour(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_BACK_COLOUR] : 0; }
+stock GetPlayerProgressBarFillColour(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_FILL_COLOUR] : 0; }
+stock GetPlayerProgressBarMainColour(playerid, PlayerBar:barid) { return GetPlayerProgressBarColour(playerid, barid); }
+stock GetPlayerProgressBarSubColour(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_SUB_COLOUR] : 0; }
+stock Float:GetPlayerProgressBarMinValue(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_MIN] : INVALID_PLAYER_BAR_VALUE; }
+stock Float:GetPlayerProgressBarMaxValue(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_MAX] : INVALID_PLAYER_BAR_VALUE; }
+stock Float:GetPlayerProgressBarValue(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_VALUE] : INVALID_PLAYER_BAR_VALUE; }
+stock Float:GetPlayerProgressBarSubMinValue(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_SUB_MIN] : INVALID_PLAYER_BAR_VALUE; }
+stock Float:GetPlayerProgressBarSubMaxValue(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_SUB_MAX] : INVALID_PLAYER_BAR_VALUE; }
+stock progressbar_direction:GetPlayerProgressBarDirection(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) ? data[P2_DIRECTION] : BAR_DIRECTION_RIGHT; }
+stock bool:GetPlayerProgressBarOverride(playerid, PlayerBar:barid) { new data[E_PROGRESS2_DATA]; return P2_GetData(playerid, barid, data) && data[P2_OVERRIDE]; }
+
+static stock P2_SetFloat(playerid, PlayerBar:barid, field, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[field] = _:value;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+static stock P2_SetColour(playerid, PlayerBar:barid, field, colour) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[field] = colour;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarWidth(playerid, PlayerBar:barid, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || value <= data[P2_BORDER_LEFT] + data[P2_BORDER_RIGHT]) return 0;
+    return P2_SetFloat(playerid, barid, P2_WIDTH, value);
+}
+
+stock SetPlayerProgressBarHeight(playerid, PlayerBar:barid, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || value <= data[P2_BORDER_TOP] + data[P2_BORDER_BOTTOM]) return 0;
+    return P2_SetFloat(playerid, barid, P2_HEIGHT, value);
+}
+stock SetPlayerProgressBarBackColour(playerid, PlayerBar:barid, colour) { return P2_SetColour(playerid, barid, P2_BACK_COLOUR, colour); }
+stock SetPlayerProgressBarFillColour(playerid, PlayerBar:barid, colour) { return P2_SetColour(playerid, barid, P2_FILL_COLOUR, colour); }
+stock SetPlayerProgressBarMainColour(playerid, PlayerBar:barid, colour) { return P2_SetColour(playerid, barid, P2_MAIN_COLOUR, colour); }
+stock SetPlayerProgressBarSubColour(playerid, PlayerBar:barid, colour) { return P2_SetColour(playerid, barid, P2_SUB_COLOUR, colour); }
+
+stock SetPlayerProgressBarColour(playerid, PlayerBar:barid, colour) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[P2_BACK_COLOUR] = 0x000000FF | (colour & 0x000000FF);
+    data[P2_FILL_COLOUR] = (colour & 0xFFFFFF00) | ((colour & 0x000000FF) / 2);
+    data[P2_MAIN_COLOUR] = colour;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarValue(playerid, PlayerBar:barid, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    data[P2_VALUE] = P2_Clamp(value, data[P2_MIN], data[P2_MAX]);
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarMinValue(playerid, PlayerBar:barid, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || value >= data[P2_MAX]) return 0;
+    data[P2_MIN] = value;
+    data[P2_VALUE] = P2_Clamp(data[P2_VALUE], data[P2_MIN], data[P2_MAX]);
+    data[P2_SUB_MIN] = P2_Clamp(data[P2_SUB_MIN], data[P2_MIN], data[P2_MAX]);
+    data[P2_SUB_MAX] = P2_Clamp(data[P2_SUB_MAX], data[P2_MIN], data[P2_MAX]);
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarMaxValue(playerid, PlayerBar:barid, Float:value) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || value <= data[P2_MIN]) return 0;
+    data[P2_MAX] = value;
+    data[P2_VALUE] = P2_Clamp(data[P2_VALUE], data[P2_MIN], data[P2_MAX]);
+    data[P2_SUB_MIN] = P2_Clamp(data[P2_SUB_MIN], data[P2_MIN], data[P2_MAX]);
+    data[P2_SUB_MAX] = P2_Clamp(data[P2_SUB_MAX], data[P2_MIN], data[P2_MAX]);
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarSubRange(playerid, PlayerBar:barid, Float:minValue, Float:maxValue) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    P2_Normalise(minValue, maxValue);
+    data[P2_SUB_MIN] = P2_Clamp(minValue, data[P2_MIN], data[P2_MAX]);
+    data[P2_SUB_MAX] = P2_Clamp(maxValue, data[P2_MIN], data[P2_MAX]);
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarSubMinValue(playerid, PlayerBar:barid, Float:value) { return SetPlayerProgressBarSubRange(playerid, barid, value, GetPlayerProgressBarSubMaxValue(playerid, barid)); }
+stock SetPlayerProgressBarSubMaxValue(playerid, PlayerBar:barid, Float:value) { return SetPlayerProgressBarSubRange(playerid, barid, GetPlayerProgressBarSubMinValue(playerid, barid), value); }
+
+stock GetPlayerProgressBarBorderSize(playerid, PlayerBar:barid, &Float:left, &Float:top, &Float:right, &Float:bottom) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    left = data[P2_BORDER_LEFT];
+    top = data[P2_BORDER_TOP];
+    right = data[P2_BORDER_RIGHT];
+    bottom = data[P2_BORDER_BOTTOM];
+    return 1;
+}
+
+stock SetPlayerProgressBarBorderSize(playerid, PlayerBar:barid, Float:left, Float:top, Float:right, Float:bottom) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || left < 0.0 || top < 0.0 || right < 0.0 || bottom < 0.0 || left + right >= data[P2_WIDTH] || top + bottom >= data[P2_HEIGHT]) return 0;
+    data[P2_BORDER_LEFT] = left;
+    data[P2_BORDER_TOP] = top;
+    data[P2_BORDER_RIGHT] = right;
+    data[P2_BORDER_BOTTOM] = bottom;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock GetPlayerProgressBarPadding(playerid, PlayerBar:barid, &Float:x, &Float:y) {
+    new Float:right, Float:bottom;
+    return GetPlayerProgressBarBorderSize(playerid, barid, x, y, right, bottom);
+}
+
+stock SetPlayerProgressBarPadding(playerid, PlayerBar:barid, Float:x, Float:y) {
+    return SetPlayerProgressBarBorderSize(playerid, barid, x, y, x, y);
+}
+
+stock SetPlayerProgressBarDirection(playerid, PlayerBar:barid, progressbar_direction:direction) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data) || (direction < BAR_DIRECTION_RIGHT || direction > BAR_DIRECTION_VERTICAL_MIDDLE)) return 0;
+    data[P2_DIRECTION] = direction;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+stock SetPlayerProgressBarOverride(playerid, PlayerBar:barid, bool:override) {
+    new data[E_PROGRESS2_DATA];
+    if (!P2_GetData(playerid, barid, data)) return 0;
+    if (data[P2_OVERRIDE] == override) return 1;
+    new bool:wasVisible = data[P2_VISIBLE];
+    if (wasVisible) {
+        PlayerTextDrawHide(playerid, data[P2_BACK]);
+        PlayerTextDrawHide(playerid, data[P2_FILL]);
+        PlayerTextDrawHide(playerid, data[P2_SUB]);
+        PlayerTextDrawHide(playerid, data[P2_MAIN]);
+    }
+    P2_DestroyTextDraws(playerid, data);
+    data[P2_OVERRIDE] = override;
+    P2_SetData(playerid, barid, data);
+    return P2_Render(playerid, barid);
+}
+
+forward P2_OnPlayerDisconnect(playerid, reason);
+public P2_OnPlayerDisconnect(playerid, reason) {
+    if (P2_IsPlayerValid(playerid) && pool_valid(P2_Pools[playerid])) DestroyAllPlayerProgressBars(playerid);
+    return false;
+}
+
+forward public _pp@on_init@0P2();
+public _pp@on_init@0P2() {
+    for (new playerid; playerid < MAX_PLAYERS; playerid++) P2_Pools[playerid] = INVALID_POOL;
+    pawn_register_callback("OnPlayerDisconnect", "P2_OnPlayerDisconnect", handler_add_first);
+}
+
+forward public _pp@on_exit@0P2();
+public _pp@on_exit@0P2() {
+    for (new playerid; playerid < MAX_PLAYERS; playerid++) {
+        if (pool_valid(P2_Pools[playerid])) DestroyAllPlayerProgressBars(playerid);
+    }
 }

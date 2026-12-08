@@ -1,14 +1,19 @@
 {
-    "user": "Southclaws",
-    "repo": "progress2",
-    "entry": "test.pwn",
-    "output": "test.amx",
-    "dependencies": [
-        "Southclaws/samp-stdlib",
-        "Southclaws/samp-logger",
-        "pawn-lang/YSI-Includes"
-    ],
-    "dev_dependencies": [
-        "Southclaws/ut_mock_players"
-    ]
+  "user": "vdgiapp",
+  "repo": "progress2",
+  "name": "progress2",
+  "version": "3.0.0",
+  "description": "Dynamic box-textdraw progress bars for SA-MP and open.mp.",
+  "entry": "progress2.inc",
+  "dependencies": [
+    "IllidanS4/PawnPlus"
+  ],
+  "builds": [
+    {
+      "name": "main",
+      "version": "3.10.10",
+      "input": "test.pwn",
+      "output": "test.amx"
+    }
+  ]
 }
